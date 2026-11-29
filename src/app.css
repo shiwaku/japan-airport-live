@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
+html,
+body {
+	margin: 0;
+	background: #0b1020;
+	color: #e5e7eb;
+	font-family: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+}
+
+.maplibregl-ctrl-attrib {
+	font-size: 10px;
+}

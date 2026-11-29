@@ -1,0 +1,5 @@
+.svelte-kit/
+build/
+pnpm-lock.yaml
+static/styles/
+src/lib/data/
