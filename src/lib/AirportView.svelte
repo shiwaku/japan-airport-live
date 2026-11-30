@@ -5,6 +5,7 @@
 	import type { Airport } from './airports.ts';
 	import {
 		distanceKm,
+		displayName,
 		estimateFlow,
 		phaseOf,
 		PHASE_LABEL,
@@ -137,7 +138,7 @@
 				track: ac.track ?? 0,
 				color: PHASE_COLOR[phase],
 				// 札は便名だけ（高さは地図の上の位置でわかる）。地上の機体は空港に固まって重なるだけなので出さない
-				label: phase === 'ground' ? '' : (ac.flight ?? ac.reg ?? ac.hex),
+				label: phase === 'ground' ? '' : displayName(ac),
 				// 重なったときに残す順。着陸・離陸の機体を、通過する機体より優先する
 				priority: phase === 'arriving' || phase === 'departing' ? 2 : 1
 			};
@@ -387,7 +388,7 @@
 							<tbody>
 								{#each group.list.slice(0, 8) as r (r.hex)}
 									<tr class="border-t border-slate-800">
-										<td>{r.flight ?? r.reg ?? r.hex}</td>
+										<td>{displayName(r)}</td>
 										<td class="text-slate-400">{r.type ?? '-'}</td>
 										<td class="text-right">{fmtAlt(r.alt)}</td>
 										<td class="text-right">{fmtRate(r.vrate)}</td>

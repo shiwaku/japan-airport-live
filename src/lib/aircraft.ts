@@ -25,6 +25,15 @@ export interface Aircraft {
 	seenPos: number | null;
 }
 
+/**
+ * 画面に出す機体の名前。便名、なければ機体記号、それもなければ ICAO の 24 ビットアドレス。
+ * 便名の欄に「N」のような短い値しか入っていない機体（自家用機・ヘリコプターなど）は、機体記号を使う。
+ */
+export function displayName(ac: Pick<Aircraft, 'flight' | 'reg' | 'hex'>): string {
+	const flight = ac.flight && ac.flight.length >= 3 ? ac.flight : null;
+	return flight ?? ac.reg ?? ac.flight ?? ac.hex;
+}
+
 export type Phase = 'arriving' | 'departing' | 'ground' | 'other';
 
 export const PHASE_LABEL: Record<Phase, string> = {

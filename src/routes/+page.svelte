@@ -25,7 +25,7 @@
 			</a>
 			（ODbL）/
 			<a class="underline" href="https://adsb.fi/" target="_blank" rel="noreferrer">adsb.fi</a>
-			・ 滑走路: © OpenStreetMap contributors ・ 背景: 国土地理院最適化ベクトルタイル
+			・ 滑走路: © OpenStreetMap contributors ・ 背景: 地理院タイル（シームレス空中写真）、国土地理院最適化ベクトルタイル（地名など）
 		</p>
 		<p>
 			ADS-B

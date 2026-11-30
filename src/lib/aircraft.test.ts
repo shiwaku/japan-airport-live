@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { AIRPORTS, buildRunway } from './airports.ts';
-import { estimateFlow, normalize, phaseOf, runwayUseOf, type Aircraft } from './aircraft.ts';
+import {
+	displayName,
+	estimateFlow,
+	normalize,
+	phaseOf,
+	runwayUseOf,
+	type Aircraft
+} from './aircraft.ts';
 
 const HND = AIRPORTS.HND;
 const CTS = AIRPORTS.CTS;
@@ -114,5 +121,16 @@ describe('phaseOf', () => {
 	it('空港から離れて上昇していれば離陸', () => {
 		const [lon, lat] = before('34L', HND, 20);
 		expect(phaseOf(ac({ lon, lat, alt: 5000, track: 155, vrate: 2000 }), HND)).toBe('departing');
+	});
+});
+
+describe('displayName', () => {
+	it('便名を優先し、短すぎる便名や便名がないときは機体記号を使う', () => {
+		expect(displayName({ flight: 'JAL123', reg: 'JA123J', hex: '86abcd' })).toBe('JAL123');
+		// 実データ（2026-11-30、羽田の近くのヘリコプター）で便名が「N」だった
+		expect(displayName({ flight: 'N', reg: 'JA505J', hex: '85c1a4' })).toBe('JA505J');
+		expect(displayName({ flight: null, reg: 'JA215J', hex: '84b7e0' })).toBe('JA215J');
+		expect(displayName({ flight: 'N', reg: null, hex: '85c1a4' })).toBe('N');
+		expect(displayName({ flight: null, reg: null, hex: '87aaeb' })).toBe('87aaeb');
 	});
 });
