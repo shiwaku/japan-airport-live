@@ -76,7 +76,7 @@ pnpm deploy               # https://japan-airport-live.<アカウントのサブ
 
 - 航空機：[ADSB.lol](https://adsb.lol/)（[ODbL](https://opendatacommons.org/licenses/odbl/)）、[adsb.fi](https://adsb.fi/)（非商用の利用に限る）
 - 滑走路：© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）の aeroway=runway
-- 背景地図：国土地理院の[最適化ベクトルタイル](https://maps.gsi.go.jp/vector/)（淡色地図風スタイルを明度反転してダークモードに。スタイルとダーク化の方法は [shiwaku/dem2tiles](https://github.com/shiwaku/dem2tiles/tree/main/viewer) の viewer に倣う）
+- 背景地図：国土地理院の[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto)（シームレス空中写真）に、[最適化ベクトルタイル](https://maps.gsi.go.jp/vector/)の注記（地名など）を重ねる。注記の色は淡色地図風スタイルを明度反転したもの（方法は [shiwaku/dem2tiles](https://github.com/shiwaku/dem2tiles/tree/main/viewer) の viewer に倣う）
 
 ADS-B を発信していない機体や、受信局から見えない低い高度の機体は表示されません。高度は気圧高度です。
 
