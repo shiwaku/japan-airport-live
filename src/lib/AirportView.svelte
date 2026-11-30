@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import maplibregl, { type GeoJSONSource } from 'maplibre-gl';
+	import maplibregl from 'maplibre-gl';
 	import { asset } from '$app/paths';
 	import type { Airport } from './airports.ts';
 	import {
@@ -14,7 +14,18 @@
 		type RunwayUse
 	} from './aircraft.ts';
 	import type { AircraftResponse } from './server/adsb.ts';
-	import { ensurePmtiles, loadBaseStyle, planeImage } from './map/style.ts';
+	import { ensurePmtiles, loadBaseStyle } from './map/style.ts';
+	import { MapboxOverlay } from '@deck.gl/mapbox';
+	import { WebMercatorViewport } from '@deck.gl/core';
+	import {
+		ALT_EXAGGERATION,
+		flightLayers,
+		LABEL_OFFSET_Y,
+		placeLabels,
+		zOf,
+		type Label3D,
+		type Plane3D
+	} from './map/flight3d.ts';
 
 	let { airport }: { airport: Airport } = $props();
 
@@ -39,9 +50,17 @@
 	let data = $state<AircraftResponse | null>(null);
 	let errorMessage = $state<string | null>(null);
 	let loading = $state(true);
-	/** 機体ごとの最近の位置（航跡）。地図に直接渡すだけなので、リアクティブにしない */
+	/**
+	 * 機体を高さ付きで描く deck.gl。地図の上に別のキャンバスで重ねる（interleaved にすると、
+	 * 便名の札が遠近で大きさを変え、重なりの判定も効かなくなる）
+	 */
+	let overlay: MapboxOverlay | undefined;
+	/** 便名の札（HTML で一定の大きさに描く）と、その元になる機体 */
+	let labels3d = $state<Label3D[]>([]);
+	let planes3d: Plane3D[] = [];
+	/** 機体ごとの最近の位置（航跡）と気圧高度（ft）。地図に直接渡すだけなので、リアクティブにしない */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const trails = new Map<string, { t: number; p: [number, number] }[]>();
+	const trails = new Map<string, { t: number; p: [number, number]; alt: number }[]>();
 	/** 機体ごとの、最後に推定した滑走路の使い方 */
 	let runwayUses = $state(new Map<string, { use: RunwayUse; at: number }>());
 
@@ -105,40 +124,56 @@
 	function updateMap() {
 		if (!map || !data) return;
 		const now = Date.now();
-		const features = data.aircraft.map((ac) => {
+		// 描くたびに作り直す一時的な表なので、リアクティブにしない
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const colorByHex = new Map<string, string>();
+		planes3d = data.aircraft.map((ac): Plane3D => {
 			const phase = phaseOf(ac, airport);
+			colorByHex.set(ac.hex, PHASE_COLOR[phase]);
 			return {
-				type: 'Feature' as const,
-				geometry: { type: 'Point' as const, coordinates: extrapolate(ac, now, data!.fetchedAt) },
-				properties: {
-					hex: ac.hex,
-					phase,
-					color: PHASE_COLOR[phase],
-					track: ac.track ?? 0,
-					label: [
-						ac.flight ?? ac.reg ?? ac.hex,
-						ac.alt !== null ? `${Math.round(ac.alt / 100)}` : ''
-					]
-						.filter(Boolean)
-						.join(' ')
-				}
+				hex: ac.hex,
+				position: extrapolate(ac, now, data!.fetchedAt),
+				altFt: ac.alt ?? 0,
+				track: ac.track ?? 0,
+				color: PHASE_COLOR[phase],
+				// 地上の機体は空港に固まって重なるだけなので、便名を出さない。
+				// 高度は札を短くするため単位と桁区切りを付けない（ft）
+				label:
+					phase === 'ground'
+						? ''
+						: [ac.flight ?? ac.reg ?? ac.hex, ac.alt !== null ? String(ac.alt) : '']
+								.filter(Boolean)
+								.join('  '),
+				// 重なったときに残す順。着陸・離陸の機体を、通過する機体より優先する
+				priority: phase === 'arriving' || phase === 'departing' ? 2 : 1
 			};
 		});
-		(map.getSource('aircraft') as GeoJSONSource | undefined)?.setData({
-			type: 'FeatureCollection',
-			features
+		const paths = [...trails]
+			.filter(([, pts]) => pts.length >= 2)
+			.map(([hex, pts]) => ({
+				color: colorByHex.get(hex) ?? '#94a3b8',
+				path: pts.map((x): [number, number, number] => [...x.p, zOf(x.alt)])
+			}));
+		overlay?.setProps({ layers: flightLayers(planes3d, paths) });
+		layoutLabels();
+	}
+
+	/** 便名の札を、いまの地図の向き・傾きで画面の位置に置き直す */
+	function layoutLabels() {
+		if (!map) return;
+		const { clientWidth: width, clientHeight: height } = container;
+		const c = map.getCenter();
+		// deck.gl が機体を描くのと同じ投影で、高さ付きの位置を画面の座標にする
+		const viewport = new WebMercatorViewport({
+			width,
+			height,
+			longitude: c.lng,
+			latitude: c.lat,
+			zoom: map.getZoom(),
+			pitch: map.getPitch(),
+			bearing: map.getBearing()
 		});
-		const phaseByHex = new Map(features.map((f) => [f.properties.hex, f.properties.color]));
-		(map.getSource('trails') as GeoJSONSource | undefined)?.setData({
-			type: 'FeatureCollection',
-			features: [...trails]
-				.filter(([, pts]) => pts.length >= 2)
-				.map(([hex, pts]) => ({
-					type: 'Feature' as const,
-					geometry: { type: 'LineString' as const, coordinates: pts.map((x) => x.p) },
-					properties: { color: phaseByHex.get(hex) ?? '#94a3b8' }
-				}))
-		});
+		labels3d = placeLabels(planes3d, (p) => viewport.project(p), width, height);
 	}
 
 	async function poll() {
@@ -152,7 +187,7 @@
 				const list = trails.get(ac.hex) ?? [];
 				const last = list[list.length - 1];
 				if (!last || last.p[0] !== ac.lon || last.p[1] !== ac.lat) {
-					list.push({ t: now, p: [ac.lon, ac.lat] });
+					list.push({ t: now, p: [ac.lon, ac.lat], alt: ac.alt ?? 0 });
 				}
 				trails.set(ac.hex, list);
 			}
@@ -193,13 +228,19 @@
 				container,
 				style,
 				center: airport.center,
-				zoom: airport.zoom,
+				// 斜めから見下ろし、機体を気圧高度の位置に浮かべて描く
+				zoom: airport.zoom - 0.3,
+				pitch: 62,
+				bearing: -25,
+				maxPitch: 75,
 				attributionControl: { compact: true }
 			});
+			overlay = new MapboxOverlay({ interleaved: false, layers: [] });
+			map.addControl(overlay);
+			map.on('move', layoutLabels);
 			map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 			map.on('load', () => {
 				if (!map) return;
-				map.addImage('plane', planeImage(), { sdf: true });
 				map.addSource('range', {
 					type: 'geojson',
 					data: {
@@ -217,7 +258,7 @@
 				map.addSource('runways', {
 					type: 'geojson',
 					attribution:
-						'滑走路: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>',
+						'滑走路: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> | 航空機: <a href="https://adsb.lol/" target="_blank" rel="noreferrer">ADSB.lol</a>（ODbL）/ <a href="https://adsb.fi/" target="_blank" rel="noreferrer">adsb.fi</a>',
 					data: {
 						type: 'FeatureCollection',
 						features: airport.runways.map((rw) => ({
@@ -234,46 +275,6 @@
 					paint: {
 						'line-color': '#cbd5e1',
 						'line-width': ['interpolate', ['exponential', 2], ['zoom'], 8, 1.5, 14, 24]
-					}
-				});
-				map.addSource('trails', {
-					type: 'geojson',
-					data: { type: 'FeatureCollection', features: [] }
-				});
-				map.addLayer({
-					id: 'trails',
-					type: 'line',
-					source: 'trails',
-					paint: { 'line-color': ['get', 'color'], 'line-width': 1.2, 'line-opacity': 0.5 }
-				});
-				map.addSource('aircraft', {
-					type: 'geojson',
-					attribution:
-						'航空機: <a href="https://adsb.lol/" target="_blank" rel="noreferrer">ADSB.lol</a>（ODbL）/ <a href="https://adsb.fi/" target="_blank" rel="noreferrer">adsb.fi</a>',
-					data: { type: 'FeatureCollection', features: [] }
-				});
-				map.addLayer({
-					id: 'aircraft',
-					type: 'symbol',
-					source: 'aircraft',
-					layout: {
-						'icon-image': 'plane',
-						'icon-size': 0.55,
-						'icon-rotate': ['get', 'track'],
-						'icon-rotation-alignment': 'map',
-						'icon-allow-overlap': true,
-						'text-field': ['get', 'label'],
-						'text-font': ['NotoSansJP-Regular'],
-						'text-size': 11,
-						'text-offset': [0, 1.4],
-						'text-anchor': 'top',
-						'text-optional': true
-					},
-					paint: {
-						'icon-color': ['get', 'color'],
-						'text-color': ['get', 'color'],
-						'text-halo-color': '#0b1020',
-						'text-halo-width': 1.5
 					}
 				});
 				updateMap();
@@ -323,7 +324,26 @@
 		</p>
 	</header>
 
-	<div class="relative h-[52vh] min-h-80" bind:this={container}></div>
+	<div class="relative h-[52vh] min-h-80">
+		<!-- maplibre が地図の要素を position: relative にするので、absolute ではなく大きさで埋める -->
+		<div class="h-full w-full" bind:this={container}></div>
+		{#each labels3d as l (l.hex)}
+			<div
+				class="pointer-events-none absolute rounded border bg-slate-950/80 px-1.5 text-xs leading-[18px] font-semibold whitespace-nowrap text-slate-50 tabular-nums"
+				style:left="{l.x}px"
+				style:top="{l.y + LABEL_OFFSET_Y}px"
+				style:transform="translateX(-50%)"
+				style:border-color={l.color}
+			>
+				{l.text}
+			</div>
+		{/each}
+		<p
+			class="pointer-events-none absolute top-2 left-2 rounded bg-slate-950/70 px-2 py-1 text-xs text-slate-300"
+		>
+			高さは {ALT_EXAGGERATION} 倍に強調。右ドラッグで向きと傾きを変えられます
+		</p>
+	</div>
 
 	{#if errorMessage}
 		<p class="bg-red-950/60 px-4 py-2 text-sm text-red-200">取得できませんでした: {errorMessage}</p>

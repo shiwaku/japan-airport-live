@@ -1,0 +1,13 @@
+// Cloudflare Workers の設定。画面（静的ファイル）と /api/aircraft/[code] を 1 つの Worker で配信する
+// pnpm build && pnpm deploy で公開する（初回は pnpm dlx wrangler login）
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "japan-airport-live",
+	"compatibility_date": "2026-11-20",
+	"vars": {
+		// 同じ空港の結果を使い回す秒数。Worker のインスタンスごとに持つ
+		"ADSB_CACHE_SECONDS": "30",
+		"ADSB_PRIMARY": "adsb.lol"
+	},
+	"observability": { "enabled": true }
+}

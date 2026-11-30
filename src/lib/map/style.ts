@@ -2,8 +2,10 @@ import maplibregl, { type StyleSpecification } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import { darkenStyle } from './darken.ts';
 
-const GSI_ATTRIBUTION =
+const GSI_VECTOR_ATTRIBUTION =
 	'<a href="https://maps.gsi.go.jp/vector/" target="_blank" rel="noreferrer">国土地理院最適化ベクトルタイル</a>';
+const GSI_PHOTO_ATTRIBUTION =
+	'<a href="https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto" target="_blank" rel="noreferrer">地理院タイル（シームレス空中写真）</a>';
 
 let protocolAdded = false;
 
@@ -15,26 +17,48 @@ export function ensurePmtiles(): void {
 }
 
 /**
- * 背景地図：地理院の最適化ベクトルタイル（淡色地図風スタイル）を、明度反転でダークモードにする。
- * スタイルは static/styles/pale.json（shiwaku/dem2tiles の viewer と同じもの）。
+ * 背景地図：地理院タイルのシームレス空中写真に、最適化ベクトルタイルの注記（地名など）だけを重ねる。
+ * 注記の色は淡色地図風スタイル（static/styles/pale.json）を明度反転したもので、明るい文字に濃い縁取りになる。
+ * 写真は機体や便名の札が目立つよう少し暗くする。
  */
 export async function loadBaseStyle(styleUrl: string): Promise<StyleSpecification> {
 	const res = await fetch(styleUrl);
 	if (!res.ok) throw new Error(`${styleUrl}: ${res.status}`);
-	const style = darkenStyle((await res.json()) as StyleSpecification);
-	for (const layer of style.layers) {
-		// 国の所属界は反転するといちばん目立つ白線になるので薄くする
-		if (layer.id === '行政区画界線国の所属界' && layer.type === 'line') {
-			layer.paint = { ...layer.paint, 'line-color': '#94a3b8', 'line-opacity': 0.25 };
-		}
-	}
-	const base = style.sources.v;
-	if (base && base.type === 'vector') base.attribution = GSI_ATTRIBUTION;
-	return style;
+	const vector = darkenStyle((await res.json()) as StyleSpecification);
+	const base = vector.sources.v;
+	if (base && base.type === 'vector') base.attribution = GSI_VECTOR_ATTRIBUTION;
+	// 注記のうち、道路番号の盾は写真の上ではうるさいので外す
+	const labels = vector.layers.filter(
+		(l) => l.type === 'symbol' && l['source-layer'] === 'Anno' && !l.id.includes('道路番号')
+	);
+	return {
+		...vector,
+		sources: {
+			...vector.sources,
+			photo: {
+				type: 'raster',
+				tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'],
+				tileSize: 256,
+				minzoom: 2,
+				maxzoom: 18,
+				attribution: GSI_PHOTO_ATTRIBUTION
+			}
+		},
+		layers: [
+			{ id: 'bg', type: 'background', paint: { 'background-color': '#0b1020' } },
+			{
+				id: 'photo',
+				type: 'raster',
+				source: 'photo',
+				paint: { 'raster-brightness-max': 0.75, 'raster-saturation': -0.25 }
+			},
+			...labels
+		]
+	};
 }
 
-/** 上から見た飛行機の形を SDF 用の画像にする（色は地図のレイヤーで付ける） */
-export function planeImage(size = 48): ImageData {
+/** 上から見た飛行機の形（白）を描いたキャンバス。機首は上（北） */
+export function planeCanvas(size = 48): HTMLCanvasElement {
 	const canvas = document.createElement('canvas');
 	canvas.width = canvas.height = size;
 	const ctx = canvas.getContext('2d')!;
@@ -61,5 +85,5 @@ export function planeImage(size = 48): ImageData {
 	ctx.lineTo(14, 11);
 	ctx.closePath();
 	ctx.fill();
-	return ctx.getImageData(0, 0, size, size);
+	return canvas;
 }

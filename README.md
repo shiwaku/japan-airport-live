@@ -2,10 +2,10 @@
 
 羽田空港と新千歳空港のまわりを飛ぶ飛行機を、ADS-B の受信データから地図とダッシュボードで表示します。
 
-- 地図：空港から半径約74km の機体を、着陸に向かう・離陸して上昇中・地上・そのほかに色分けして表示（30秒ごとに取得し、そのあいだは対地速度と向きから少しずつ進める）。直近10分の航跡も描く
+- 地図：空港から半径約74km の機体を、斜めから見下ろす地図に気圧高度の位置で浮かべ、着陸に向かう・離陸して上昇中・地上・そのほかに色分けして表示（30秒ごとに取得し、そのあいだは対地速度と向きから少しずつ進める）。高さは3倍に強調し、真下へ線を下ろす。直近10分の航跡も高さ付きで描く
 - ダッシュボード：半径50km の機体数、着陸・離陸の一覧、滑走路の使い方の推定（羽田なら北風運用・南風運用など）
 
-> **ステータス：開発中（ローカルのみ）**。遅延・欠航などの時刻表に基づく運航状況はまだ扱いません。
+> **ステータス：開発中**。デモ：https://japan-airport-live.shi-works-worker.workers.dev （Cloudflare Workers）。遅延・欠航などの時刻表に基づく運航状況はまだ扱いません。
 
 ## 動かし方
 
@@ -18,20 +18,34 @@ pnpm test         # 判定ロジックの単体テスト
 pnpm check        # 型チェック
 ```
 
-設定は環境変数で変えられます（`.env.example`）。
+`pnpm dev` も Cloudflare Workers の実行環境（workerd）で動きます。設定は環境変数（`.env.example`）か、`wrangler.jsonc` の `vars` で変えられます。
 
 | 変数                 | 既定       | 内容                                      |
 | -------------------- | ---------- | ----------------------------------------- |
 | `ADSB_PRIMARY`       | `adsb.lol` | 先に使う取得元（`adsb.lol` か `adsb.fi`） |
 | `ADSB_CACHE_SECONDS` | `30`       | サーバーで同じ空港の結果を使い回す秒数    |
 
+## 公開（Cloudflare Workers）
+
+画面（静的ファイル）と `/api/aircraft/[code]` を 1 つの Worker で配信します。設定は `wrangler.jsonc`。
+
+```sh
+pnpm dlx wrangler login   # 初回だけ。ブラウザで Cloudflare にログインする
+pnpm build
+pnpm deploy               # https://japan-airport-live.<アカウントのサブドメイン>.workers.dev
+```
+
+- 無料プランの範囲（1日10万リクエスト）で動きます
+- キャッシュは Worker のインスタンスごとに持ちます。見ている人が増えてインスタンスが増えると、取得元への問い合わせもその分増えます（`*.workers.dev` では Cache API が効かないため、インスタンスをまたいだキャッシュはしていません）
+- Worker から外への通信の IP アドレスは Cloudflare の利用者と共有です。adsb.lol の1日500回が IP ごとに数えられていると早く尽きることがあり、そのときは adsb.fi に切り替わります
+
 ## しくみ
 
 ```
-ブラウザ ──30秒ごと──▶ /api/aircraft/{HND|CTS}（SvelteKit のサーバー）──▶ adsb.lol（足りなければ adsb.fi）
+ブラウザ ──30秒ごと──▶ /api/aircraft/{HND|CTS}（SvelteKit のサーバー、Cloudflare Workers）──▶ adsb.lol（足りなければ adsb.fi）
 ```
 
-- ADS-B の API はサーバーで中継してキャッシュします。何人が開いても、取得元への問い合わせは空港ごとにキャッシュの秒数に1回です
+- ADS-B の API はサーバーで中継してキャッシュします。取得元の API には CORS のヘッダーがなく、ブラウザから直接は読めないためでもあります
 - **adsb.lol は1日500回まで**（応答ヘッダー `x-ratelimit-*` で確認、2026-11-29 時点）。2空港を30秒ごとに取ると約2時間で使い切るので、残りが20回を切ったら上限が戻るまで adsb.fi（1秒1回まで、日の上限なし）に切り替えます
 - 受信局の数は adsb.lol の方が多く、羽田では両者同じ機体数でしたが、新千歳では adsb.lol 10機・adsb.fi 4機でした（2026-11-29 に同時に取得して比較）
 - 着陸・離陸の区分は高度・昇降率・空港への向きからの推定です。近くの別の空港（成田・調布、千歳基地など）に降りる機体が混ざることがあります
@@ -39,14 +53,16 @@ pnpm check        # 型チェック
 
 ## 構成
 
-| パス                         | 内容                                                           |
-| ---------------------------- | -------------------------------------------------------------- |
-| `src/lib/server/adsb.ts`     | ADS-B の取得・キャッシュ・取得元の切り替え                     |
-| `src/lib/aircraft.ts`        | 受信値の正規化、着陸・離陸の区分、滑走路の使い方の推定         |
-| `src/lib/airports.ts`        | 空港の定義（基準点、滑走路、運用の名前）                       |
-| `src/lib/AirportView.svelte` | 1空港分の地図とダッシュボード                                  |
-| `src/lib/data/runways.json`  | 滑走路の中心線（`pnpm runways` で OpenStreetMap から作り直す） |
-| `scripts/fetch-runways.ts`   | 上の JSON を作るスクリプト                                     |
+| パス                         | 内容                                                            |
+| ---------------------------- | --------------------------------------------------------------- |
+| `src/lib/server/adsb.ts`     | ADS-B の取得・キャッシュ・取得元の切り替え                      |
+| `src/lib/aircraft.ts`        | 受信値の正規化、着陸・離陸の区分、滑走路の使い方の推定          |
+| `src/lib/airports.ts`        | 空港の定義（基準点、滑走路、運用の名前）                        |
+| `src/lib/AirportView.svelte` | 1空港分の地図とダッシュボード                                   |
+| `src/lib/map/flight3d.ts`    | 機体・航跡を高さ付きで描くレイヤー（deck.gl）と、便名の札の配置 |
+| `wrangler.jsonc`             | Cloudflare Workers の設定                                       |
+| `src/lib/data/runways.json`  | 滑走路の中心線（`pnpm runways` で OpenStreetMap から作り直す）  |
+| `scripts/fetch-runways.ts`   | 上の JSON を作るスクリプト                                      |
 
 空港を足すときは、`scripts/fetch-runways.ts` と `src/lib/airports.ts` に追加して `pnpm runways` を実行します。
 

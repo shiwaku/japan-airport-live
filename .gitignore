@@ -19,3 +19,6 @@ desktop.ini
 
 # Claude Code のローカル設定
 .claude/settings.local.json
+
+# Cloudflare Wrangler
+.wrangler/
