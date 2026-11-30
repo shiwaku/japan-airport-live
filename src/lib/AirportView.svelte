@@ -136,14 +136,8 @@
 				altFt: ac.alt ?? 0,
 				track: ac.track ?? 0,
 				color: PHASE_COLOR[phase],
-				// 地上の機体は空港に固まって重なるだけなので、便名を出さない。
-				// 高度は札を短くするため単位と桁区切りを付けない（ft）
-				label:
-					phase === 'ground'
-						? ''
-						: [ac.flight ?? ac.reg ?? ac.hex, ac.alt !== null ? String(ac.alt) : '']
-								.filter(Boolean)
-								.join('  '),
+				// 札は便名だけ（高さは地図の上の位置でわかる）。地上の機体は空港に固まって重なるだけなので出さない
+				label: phase === 'ground' ? '' : (ac.flight ?? ac.reg ?? ac.hex),
 				// 重なったときに残す順。着陸・離陸の機体を、通過する機体より優先する
 				priority: phase === 'arriving' || phase === 'departing' ? 2 : 1
 			};
