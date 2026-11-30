@@ -27,17 +27,22 @@ pnpm check        # 型チェック
 
 ## 公開（Cloudflare Workers）
 
-画面（静的ファイル）と `/api/aircraft/[code]` を 1 つの Worker で配信します。設定は `wrangler.jsonc`。
+Worker を 2 つ使います。
+
+- `japan-airport-live`：画面（静的ファイル）と `/api/aircraft/[code]`。設定は `wrangler.jsonc`
+- `japan-airport-live-hub`：ADS-B の取り置きを 1 か所にまとめる Durable Object。設定は `workers/aircraft-hub/wrangler.jsonc`。公開の URL は持たない
 
 ```sh
 pnpm dlx wrangler login   # 初回だけ。ブラウザで Cloudflare にログインする
+pnpm deploy:hub           # Durable Object（hub を変えたときだけ）
 pnpm build
 pnpm deploy               # https://japan-airport-live.<アカウントのサブドメイン>.workers.dev
 ```
 
-- 無料プランの範囲（1日10万リクエスト）で動きます
-- キャッシュは Worker のインスタンスごとに持ちます。見ている人が増えてインスタンスが増えると、取得元への問い合わせもその分増えます（`*.workers.dev` では Cache API が効かないため、インスタンスをまたいだキャッシュはしていません）
-- Worker から外への通信の IP アドレスは Cloudflare の利用者と共有です。adsb.lol の1日500回が IP ごとに数えられていると早く尽きることがあり、そのときは adsb.fi に切り替わります
+- 無料プランの範囲で動きます。無料プランでは課金されず、1 日の上限（Workers・Durable Objects とも 10 万リクエストなど）を超えるとその日はエラーになります。Durable Objects の呼び出しが失敗したときは、画面の Worker が直接取ります
+- 画面の Worker は呼ばれるたびに別のインスタンスが応えることがあり、そこでの取り置きはほとんど効きません（`*.workers.dev` では Cache API も効きません）。そこで取り置きは Durable Object に持ち、何人が見ていても取得元への問い合わせは空港ごとに 30 秒に 1 回にしています
+- 取得そのものは画面の Worker でします。Durable Object から外への通信は IP アドレスが決まっていて、Cloudflare のほかの利用者と共有のため、adsb.lol の 1 日 500 回（IP ごと）を使い切っていることがあるからです。Durable Object は「今の値」と「誰が取りに行くか」だけを持ちます
+- adsb.fi は Cloudflare からの通信を 403 で断るので、Workers では adsb.lol だけが使えます。取れなかったときは前の値を返します（画面の取得時刻で古さがわかります）
 
 ## しくみ
 
@@ -61,6 +66,7 @@ pnpm deploy               # https://japan-airport-live.<アカウントのサブ
 | `src/lib/AirportView.svelte` | 1空港分の地図とダッシュボード                                   |
 | `src/lib/map/flight3d.ts`    | 機体・航跡を高さ付きで描くレイヤー（deck.gl）と、便名の札の配置 |
 | `wrangler.jsonc`             | Cloudflare Workers の設定                                       |
+| `workers/aircraft-hub/`      | 取り置きをまとめる Durable Object の Worker                     |
 | `src/lib/data/runways.json`  | 滑走路の中心線（`pnpm runways` で OpenStreetMap から作り直す）  |
 | `scripts/fetch-runways.ts`   | 上の JSON を作るスクリプト                                      |
 

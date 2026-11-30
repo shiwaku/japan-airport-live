@@ -15,6 +15,8 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"deploy": "wrangler deploy",
+		"deploy:hub": "wrangler deploy --config workers/aircraft-hub/wrangler.jsonc",
+		"check:hub": "tsc -p workers/aircraft-hub",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"lint": "prettier --check . && eslint .",
@@ -23,6 +25,7 @@
 		"runways": "node scripts/fetch-runways.ts"
 	},
 	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20261123.1",
 		"@eslint/js": "^10.0.1",
 		"@sveltejs/adapter-cloudflare": "^9.0.0",
 		"@sveltejs/kit": "^3.1.0",
