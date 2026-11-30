@@ -1,0 +1,17 @@
+// ADS-B の取得をまとめる Durable Object を置く Worker。画面の Worker（../../wrangler.jsonc）から呼ぶ
+// 公開: pnpm deploy:hub（画面の Worker より先に、または一緒に）
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "japan-airport-live-hub",
+	"main": "index.ts",
+	"compatibility_date": "2026-11-20",
+	// 画面の Worker から呼ぶだけなので、公開の URL は持たない
+	"workers_dev": false,
+	"preview_urls": false,
+	"durable_objects": {
+		"bindings": [{ "name": "AIRCRAFT_HUB", "class_name": "AircraftHub" }]
+	},
+	// 無料プランでは SQLite を使う Durable Object だけが使える
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["AircraftHub"] }],
+	"observability": { "enabled": true }
+}

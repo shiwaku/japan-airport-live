@@ -1,4 +1,3 @@
-import { ADSB_CACHE_SECONDS, ADSB_PRIMARY } from '$app/env/private';
 import { normalize, type Aircraft } from '#lib/aircraft.ts';
 import type { Airport } from '#lib/airports.ts';
 
@@ -35,8 +34,13 @@ const LOL_RESERVE = 20;
 
 const USER_AGENT = 'japan-airport-live/0.1';
 
-const cacheSeconds = (): number => ADSB_CACHE_SECONDS;
-const primary = (): SourceName => ADSB_PRIMARY;
+/** 取得の設定。SvelteKit の環境変数から読み、Durable Object にも渡す */
+export interface AdsbOptions {
+	/** 先に使う取得元 */
+	primary: SourceName;
+	/** 同じ空港の結果を使い回す秒数 */
+	cacheSeconds: number;
+}
 
 let lolQuota: AircraftResponse['quota'] = null;
 
@@ -112,29 +116,36 @@ function fetchFi(airport: Airport): Promise<Omit<AircraftResponse, 'airport' | '
 	return p;
 }
 
-async function fetchAircraft(airport: Airport): Promise<AircraftResponse> {
+export async function fetchAircraft(
+	airport: Airport,
+	{ primary }: Pick<AdsbOptions, 'primary'>
+): Promise<AircraftResponse> {
 	const order: SourceName[] =
-		primary() === 'adsb.lol' && lolAvailable() ? ['adsb.lol', 'adsb.fi'] : ['adsb.fi', 'adsb.lol'];
-	let lastError: unknown;
+		primary === 'adsb.lol' && lolAvailable() ? ['adsb.lol', 'adsb.fi'] : ['adsb.fi', 'adsb.lol'];
+	// どの取得元がなぜだめだったかを、まとめてエラーにする
+	const errors: string[] = [];
 	for (const source of order) {
-		if (source === 'adsb.lol' && !lolAvailable()) continue;
+		if (source === 'adsb.lol' && !lolAvailable()) {
+			errors.push(`adsb.lol: 残り ${lolQuota?.remaining ?? '?'} 回のため使わない`);
+			continue;
+		}
 		try {
 			const r = source === 'adsb.lol' ? await fetchLol(airport) : await fetchFi(airport);
 			return { ...r, airport: airport.code, fetchedAt: Date.now() };
 		} catch (e) {
-			lastError = e;
+			errors.push(e instanceof Error ? e.message : String(e));
 		}
 	}
-	throw lastError instanceof Error ? lastError : new Error('ADS-B を取得できなかった');
+	throw new Error(errors.join(' / ') || 'ADS-B を取得できなかった');
 }
 
 const cache = new Map<string, { at: number; value: Promise<AircraftResponse> }>();
 
 /** 同じ空港はキャッシュの秒数のあいだ同じ結果を返す（取得中の要求も相乗りさせる） */
-export function getAircraft(airport: Airport): Promise<AircraftResponse> {
+export function getAircraft(airport: Airport, options: AdsbOptions): Promise<AircraftResponse> {
 	const hit = cache.get(airport.code);
-	if (hit && Date.now() - hit.at < cacheSeconds() * 1000) return hit.value;
-	const value = fetchAircraft(airport);
+	if (hit && Date.now() - hit.at < options.cacheSeconds * 1000) return hit.value;
+	const value = fetchAircraft(airport, options);
 	cache.set(airport.code, { at: Date.now(), value });
 	// 失敗した結果は使い回さない
 	value.catch(() => cache.delete(airport.code));

@@ -5,9 +5,19 @@
 	"name": "japan-airport-live",
 	"compatibility_date": "2026-11-20",
 	"vars": {
-		// 同じ空港の結果を使い回す秒数。Worker のインスタンスごとに持つ
+		// 同じ空港の結果を使い回す秒数。取り置きは Durable Object に持つ
 		"ADSB_CACHE_SECONDS": "30",
 		"ADSB_PRIMARY": "adsb.lol"
+	},
+	// ADS-B の取得をまとめる Durable Object。別の Worker（workers/aircraft-hub）に置く
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "AIRCRAFT_HUB",
+				"class_name": "AircraftHub",
+				"script_name": "japan-airport-live-hub"
+			}
+		]
 	},
 	"observability": { "enabled": true }
 }
